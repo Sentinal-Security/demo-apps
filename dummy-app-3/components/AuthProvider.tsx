@@ -5,9 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AuthResponse,
   getSentinelPortalUrl,
-  loginAppAccount,
-  logoutAppLocalSession,
-  validateAppLocalSession,
+  logoutSsoSession,
   validateSsoSession,
 } from "../lib/api";
 import { APP_CONFIG } from "../lib/appConfig";
@@ -30,13 +28,11 @@ interface AuthContextValue {
   setNotice: (notice: AuthNotice | null) => void;
   buildSsoLoginUrl: (email?: string) => string;
   startSsoRedirect: (email?: string) => void;
-  loginDirect: (email: string, password: string) => Promise<AuthResponse>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-const LOCAL_TOKEN_KEY = "app_local_session_token";
+const LAST_ACTIVITY_KEY = "sentinel_last_activity";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -48,7 +44,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [origin, setOrigin] = useState(APP_CONFIG.defaultOrigin);
   const [notice, setNotice] = useState<AuthNotice | null>(null);
 
-  // Preserve extracted query params across React Strict Mode double-effects
   const initialQueryRef = useRef<{
     userId: string | null;
     token: string | null;
@@ -79,13 +74,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (hasQuerySso) {
       setIsSsoHandoff(true);
-      localStorage.removeItem(LOCAL_TOKEN_KEY);
     }
 
     if (mode === "login" && !hasQuerySso) {
       localStorage.removeItem("sentinel_sso_userId");
       localStorage.removeItem("sentinel_sso_token");
-      localStorage.removeItem(LOCAL_TOKEN_KEY);
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
       setUser(null);
       setSsoToken(null);
       setAuthStatus("unauthenticated");
@@ -99,11 +93,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? parsedTargetUserId
         : undefined;
     const targetToken = queryToken || localStorage.getItem("sentinel_sso_token") || undefined;
-    const localToken = !hasQuerySso ? localStorage.getItem(LOCAL_TOKEN_KEY) : null;
 
     let cancelled = false;
 
-    if (safeTargetUserId || targetToken) {
+    if (targetToken) {
       validateSsoSession(
         safeTargetUserId,
         targetToken,
@@ -127,6 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (resolvedToken) {
               localStorage.setItem("sentinel_sso_token", resolvedToken);
             }
+            localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
             setAuthStatus("authenticated");
             if (hasQuerySso) {
               setNotice({ type: "success", text: "Single Sign-On (SSO) Session Active." });
@@ -137,27 +131,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } else {
             localStorage.removeItem("sentinel_sso_userId");
             localStorage.removeItem("sentinel_sso_token");
+            localStorage.removeItem(LAST_ACTIVITY_KEY);
             setUser(null);
             setSsoToken(null);
             setIsSsoHandoff(false);
-            if (localToken) {
-              validateAppLocalSession({ appId: APP_CONFIG.appId, ssoToken: localToken })
-                .then((localRes) => {
-                  if (cancelled) return;
-                  if (localRes.success) {
-                    setUser({ ...localRes, authMode: "local" });
-                    setSsoToken(localToken);
-                    setAuthStatus("authenticated");
-                  } else {
-                    localStorage.removeItem(LOCAL_TOKEN_KEY);
-                    setAuthStatus("unauthenticated");
-                  }
-                })
-                .catch(() => {
-                  if (!cancelled) setAuthStatus("unauthenticated");
-                });
-              return;
-            }
             setAuthStatus("unauthenticated");
             if (
               hasQuerySso ||
@@ -177,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (cancelled) return;
           localStorage.removeItem("sentinel_sso_userId");
           localStorage.removeItem("sentinel_sso_token");
+          localStorage.removeItem(LAST_ACTIVITY_KEY);
           setUser(null);
           setSsoToken(null);
           setAuthStatus("unauthenticated");
@@ -188,29 +166,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             });
           }
         });
-    } else if (localToken) {
-      validateAppLocalSession({ appId: APP_CONFIG.appId, ssoToken: localToken })
-        .then((res) => {
-          if (cancelled) return;
-          if (res.success) {
-            setUser({ ...res, authMode: "local" });
-            setSsoToken(res.ssoToken || localToken);
-            setAuthStatus("authenticated");
-          } else {
-            localStorage.removeItem(LOCAL_TOKEN_KEY);
-            setUser(null);
-            setSsoToken(null);
-            setAuthStatus("unauthenticated");
-          }
-        })
-        .catch(() => {
-          if (cancelled) return;
-          localStorage.removeItem(LOCAL_TOKEN_KEY);
-          setUser(null);
-          setSsoToken(null);
-          setAuthStatus("unauthenticated");
-        });
     } else {
+      localStorage.removeItem("sentinel_sso_userId");
+      localStorage.removeItem("sentinel_sso_token");
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
+      if (hasQuerySso) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setNotice({
+          type: "error",
+          text: "Missing SSO session token. Please sign in again via Sentinel Security.",
+        });
+      }
+      setIsSsoHandoff(false);
       setAuthStatus("unauthenticated");
     }
 
@@ -242,48 +209,76 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [buildSsoLoginUrl]
   );
 
-  const loginDirect = useCallback(
-    async (email: string, password: string): Promise<AuthResponse> => {
-      const res = await loginAppAccount({
-        appId: APP_CONFIG.appId,
-        appName: `${APP_CONFIG.brandName} | ${APP_CONFIG.brandPortal}`,
-        email,
-        password,
-      });
-
-      if (res.success && res.ssoToken) {
-        localStorage.removeItem("sentinel_sso_userId");
-        localStorage.removeItem("sentinel_sso_token");
-        localStorage.setItem(LOCAL_TOKEN_KEY, res.ssoToken);
-        setUser({ ...res, authMode: "local" });
-        setSsoToken(res.ssoToken);
-        setIsSsoHandoff(false);
-        setAuthStatus("authenticated");
-        setNotice({ type: "success", text: `Signed in to ${APP_CONFIG.brandPortal}.` });
-        router.replace("/dashboard");
-      }
-
-      return res;
-    },
-    [router]
-  );
-
   const logout = useCallback(() => {
-    const activeToken = ssoToken || localStorage.getItem(LOCAL_TOKEN_KEY);
-    if (user?.authMode === "local" && activeToken) {
-      logoutAppLocalSession({ appId: APP_CONFIG.appId, ssoToken: activeToken }).catch(() => {});
+    const activeToken = ssoToken || (typeof window !== "undefined" ? localStorage.getItem("sentinel_sso_token") : null);
+    if (activeToken) {
+      logoutSsoSession(activeToken).catch(() => {});
     }
     localStorage.removeItem("sentinel_sso_userId");
     localStorage.removeItem("sentinel_sso_token");
-    localStorage.removeItem(LOCAL_TOKEN_KEY);
+    localStorage.removeItem(LAST_ACTIVITY_KEY);
     setUser(null);
     setSsoToken(null);
     setAuthStatus("unauthenticated");
     setNotice({ type: "info", text: `Logged out from ${APP_CONFIG.brandPortal}.` });
     router.replace("/");
-  }, [router, ssoToken, user?.authMode]);
+  }, [router, ssoToken]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
+
+  // Auto-logout after 30 minutes of inactivity using throttled persistent wall-clock timestamp
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+
+    const INACTIVITY_MS = 30 * 60 * 1000;
+    const THROTTLE_MS = 15 * 1000;
+    let lastTouchAt = Date.now();
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(lastTouchAt));
+
+    const handleExpired = () => {
+      logout();
+      setNotice({
+        type: "info",
+        text: "Session expired after 30 minutes of inactivity. Please sign in again via Sentinel Security.",
+      });
+    };
+
+    const touchActivity = () => {
+      const now = Date.now();
+      if (now - lastTouchAt < THROTTLE_MS) return;
+      const stored = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || "0");
+      if (stored && now - stored >= INACTIVITY_MS) {
+        handleExpired();
+        return;
+      }
+      lastTouchAt = now;
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+    };
+
+    const checkExpiry = () => {
+      const stored = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || String(lastTouchAt));
+      if (Date.now() - stored >= INACTIVITY_MS) {
+        handleExpired();
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        checkExpiry();
+      }
+    };
+
+    const checkInterval = setInterval(checkExpiry, 30000);
+    const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart"];
+    events.forEach((ev) => window.addEventListener(ev, touchActivity, { passive: true }));
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      clearInterval(checkInterval);
+      events.forEach((ev) => window.removeEventListener(ev, touchActivity));
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [authStatus, logout]);
 
   return (
     <AuthContext.Provider
@@ -298,7 +293,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setNotice,
         buildSsoLoginUrl,
         startSsoRedirect,
-        loginDirect,
         logout,
       }}
     >

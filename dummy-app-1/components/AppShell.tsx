@@ -3,11 +3,12 @@
 import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
+import { APP_CONFIG } from "../lib/appConfig";
 import { Navbar } from "./Navbar";
 import { Footer } from "./Footer";
 import { SsoVerifyingScreen } from "./SsoVerifyingScreen";
 
-const PROTECTED_ROUTES = ["/dashboard", "/workforce", "/profile"];
+const PROTECTED_ROUTES = APP_CONFIG.navItems.map((item) => item.href);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

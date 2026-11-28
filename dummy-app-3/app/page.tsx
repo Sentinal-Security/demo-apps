@@ -1,35 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
+import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../components/AuthProvider";
 import { SsoVerifyingScreen } from "../components/SsoVerifyingScreen";
 
 export default function HomePage() {
   const router = useRouter();
-  const { authStatus, buildSsoLoginUrl, loginDirect, setNotice } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [needsVerification, setNeedsVerification] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const verifiedParam = params.get("verified");
-    const emailParam = params.get("email");
-    if (emailParam) {
-      setEmail(emailParam);
-    }
-    if (verifiedParam === "1") {
-      setNotice({
-        type: "success",
-        text: "Your email is verified. Sign in below with your credentials to access Nexus Ops.",
-      });
-    }
-  }, [setNotice]);
+  const { authStatus, buildSsoLoginUrl } = useAuth();
 
   useEffect(() => {
     if (authStatus === "authenticated") {
@@ -45,19 +23,6 @@ export default function HomePage() {
       />
     );
   }
-
-  const handleDirectLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setLoginError(null);
-    setNeedsVerification(false);
-    const res = await loginDirect(email, password);
-    setSubmitting(false);
-    if (!res.success) {
-      setLoginError(res.message || "Invalid email or password.");
-      setNeedsVerification(Boolean(res.requiresVerification));
-    }
-  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "36px" }}>
@@ -92,10 +57,7 @@ export default function HomePage() {
           </p>
 
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "28px" }}>
-            <Link href="/register" className="btn btn-primary" style={{ padding: "11px 18px" }}>
-              Create an Account
-            </Link>
-            <a href={buildSsoLoginUrl()} className="btn btn-outline" style={{ padding: "11px 18px" }}>
+            <a href={buildSsoLoginUrl()} className="btn btn-primary" style={{ padding: "11px 18px" }}>
               Sign in with Sentinel SSO
             </a>
             <a href="#capabilities" className="btn btn-outline" style={{ padding: "11px 18px" }}>
@@ -125,13 +87,13 @@ export default function HomePage() {
         <div className="card" id="signin">
           <div
             className="card-accent"
-            style={{ padding: "16px", borderRadius: "10px", textAlign: "center", marginBottom: "18px" }}
+            style={{ padding: "20px", borderRadius: "10px", textAlign: "center" }}
           >
-            <h2 style={{ fontSize: "15px", fontWeight: 700, color: "var(--accent-dark)", margin: "0 0 6px" }}>
+            <h2 style={{ fontSize: "16px", fontWeight: 700, color: "var(--accent-dark)", margin: "0 0 8px" }}>
               Enterprise Single Sign-On (SSO)
             </h2>
-            <p style={{ fontSize: "13px", color: "#047857", margin: "0 0 14px" }}>
-              Sign in with your organization email via Sentinel Security with multi-factor verification.
+            <p style={{ fontSize: "13px", color: "#047857", margin: "0 0 16px" }}>
+              Authentication is governed centrally by Sentinel Security with multi-factor verification and 30-minute inactivity protection.
             </p>
             <a href={buildSsoLoginUrl()} className="btn-sso">
               <svg
@@ -148,101 +110,6 @@ export default function HomePage() {
               </svg>
               <span>Sign in with Sentinel Security</span>
             </a>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", margin: "16px 0" }}>
-            <div style={{ flex: 1, height: "1px", backgroundColor: "#e2e8f0" }} />
-            <span style={{ margin: "0 10px", fontSize: "11px", fontWeight: 700, color: "#94a3b8" }}>
-              OR SIGN IN DIRECTLY
-            </span>
-            <div style={{ flex: 1, height: "1px", backgroundColor: "#e2e8f0" }} />
-          </div>
-
-          <form onSubmit={handleDirectLogin}>
-            <h3 style={{ fontSize: "15px", margin: "0 0 4px", color: "#334155" }}>
-              Nexus Ops Account Sign In
-            </h3>
-            <p style={{ fontSize: "12.5px", color: "var(--text-muted)", margin: "0 0 12px" }}>
-              Use an account created directly on Nexus Ops (no Sentinel Security account required).
-            </p>
-
-            {loginError && (
-              <div
-                style={{
-                  backgroundColor: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#991b1b",
-                  borderRadius: "8px",
-                  padding: "10px 12px",
-                  fontSize: "13px",
-                  marginBottom: "12px",
-                }}
-              >
-                <div>{loginError}</div>
-                {needsVerification && (
-                  <div style={{ marginTop: "6px" }}>
-                    <Link
-                      href={`/register?verify=1${email ? `&email=${encodeURIComponent(email)}` : ""}`}
-                      style={{ color: "var(--accent)", fontWeight: 700, textDecoration: "underline" }}
-                    >
-                      Verify your email &rarr;
-                    </Link>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div style={{ marginBottom: "12px" }}>
-              <label className="form-label" htmlFor="devops-email">
-                Email Address:
-              </label>
-              <input
-                id="devops-email"
-                type="email"
-                className="form-input"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-            <div style={{ marginBottom: "16px" }}>
-              <label className="form-label" htmlFor="devops-password">
-                Password:
-              </label>
-              <input
-                id="devops-password"
-                type="password"
-                className="form-input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn btn-primary"
-              style={{ width: "100%", padding: "11px" }}
-            >
-              {submitting ? "Signing in..." : "Sign In to Nexus Ops"}
-            </button>
-          </form>
-
-          <div
-            style={{
-              marginTop: "14px",
-              paddingTop: "14px",
-              borderTop: "1px solid #e2e8f0",
-              textAlign: "center",
-              fontSize: "13px",
-              color: "var(--text-secondary)",
-            }}
-          >
-            New to Nexus Ops?{" "}
-            <Link href="/register" style={{ color: "var(--accent)", fontWeight: 700, textDecoration: "none" }}>
-              Create an Account
-            </Link>
           </div>
         </div>
       </section>
