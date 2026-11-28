@@ -1,35 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
+import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../components/AuthProvider";
 import { SsoVerifyingScreen } from "../components/SsoVerifyingScreen";
 
 export default function HomePage() {
   const router = useRouter();
-  const { authStatus, buildSsoLoginUrl, loginDirect, setNotice } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [needsVerification, setNeedsVerification] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const verifiedParam = params.get("verified");
-    const emailParam = params.get("email");
-    if (emailParam) {
-      setEmail(emailParam);
-    }
-    if (verifiedParam === "1") {
-      setNotice({
-        type: "success",
-        text: "Your email is verified. Sign in below with your credentials to access FinTech Payroll.",
-      });
-    }
-  }, [setNotice]);
+  const { authStatus, buildSsoLoginUrl } = useAuth();
 
   useEffect(() => {
     if (authStatus === "authenticated") {
@@ -45,19 +23,6 @@ export default function HomePage() {
       />
     );
   }
-
-  const handleDirectLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setLoginError(null);
-    setNeedsVerification(false);
-    const res = await loginDirect(email, password);
-    setSubmitting(false);
-    if (!res.success) {
-      setLoginError(res.message || "Invalid email or password.");
-      setNeedsVerification(Boolean(res.requiresVerification));
-    }
-  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "36px" }}>
@@ -92,10 +57,7 @@ export default function HomePage() {
           </p>
 
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "28px" }}>
-            <Link href="/register" className="btn btn-primary" style={{ padding: "11px 18px" }}>
-              Create an Account
-            </Link>
-            <a href={buildSsoLoginUrl()} className="btn btn-outline" style={{ padding: "11px 18px" }}>
+            <a href={buildSsoLoginUrl()} className="btn btn-primary" style={{ padding: "11px 18px" }}>
               Sign in with Sentinel SSO
             </a>
             <a href="#capabilities" className="btn btn-outline" style={{ padding: "11px 18px" }}>

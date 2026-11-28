@@ -7,6 +7,7 @@ export const APP_CONFIG = {
   appId: "acme_hr" as const,
   clientId: "acme_hr",
   appNameParam: "Acme Corp HR",
+  brandInitials: "AC",
   brandName: "Acme Corp",
   brandPortal: "Global HR Portal",
   tagline: "Workforce Operations & Employee Governance",

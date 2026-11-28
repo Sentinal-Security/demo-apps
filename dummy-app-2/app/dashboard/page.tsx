@@ -26,7 +26,7 @@ export default function DashboardPage() {
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
             <span className="badge badge-success">
-              {user.authMode === "local" ? "Direct Account Active" : "SSO Session Active"}
+              SSO Session Active
             </span>
             <span className="badge badge-accent">ROLE: {user.role || "USER"}</span>
           </div>
@@ -34,8 +34,7 @@ export default function DashboardPage() {
             Welcome back, {user.fullName || user.email}
           </h1>
           <p style={{ margin: 0, fontSize: "14px", color: "var(--text-secondary)" }}>
-            FinTech Global Payroll &amp; Treasury —{" "}
-            {user.company || (user.authMode === "local" ? "Independent Account" : "Corporate Entity")}
+            FinTech Global Payroll &amp; Treasury — {user.company || "Corporate Entity"}
           </p>
         </div>
 

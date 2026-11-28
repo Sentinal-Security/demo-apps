@@ -22,7 +22,7 @@ export function Navbar() {
     <header className="navbar">
       <div className="navbar-inner">
         <Link href={brandHref} className="navbar-brand">
-          <div className="brand-badge">AC</div>
+          <div className="brand-badge">{APP_CONFIG.brandInitials}</div>
           <div>
             <div className="brand-title">
               {APP_CONFIG.brandName} | {APP_CONFIG.brandPortal}
@@ -57,9 +57,6 @@ export function Navbar() {
               <a href="/#signin" className="nav-link">
                 Sign In
               </a>
-              <Link href="/register" className={`nav-link ${pathname === "/register" ? "nav-link-active" : ""}`}>
-                Create Account
-              </Link>
             </>
           )}
         </nav>
@@ -148,9 +145,6 @@ export function Navbar() {
             <a href="/#signin" className="nav-link" onClick={() => setMobileOpen(false)}>
               Sign In
             </a>
-            <Link href="/register" className="nav-link" onClick={() => setMobileOpen(false)}>
-              Create Account
-            </Link>
           </>
         )}
 
