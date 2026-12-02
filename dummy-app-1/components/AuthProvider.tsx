@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   AuthResponse,
   getSentinelPortalUrl,
-  logoutSsoSession,
   validateSsoSession,
 } from "../lib/api";
 import { APP_CONFIG } from "../lib/appConfig";
@@ -210,10 +209,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    const activeToken = ssoToken || (typeof window !== "undefined" ? localStorage.getItem("sentinel_sso_token") : null);
-    if (activeToken) {
-      logoutSsoSession(activeToken).catch(() => {});
-    }
     localStorage.removeItem("sentinel_sso_userId");
     localStorage.removeItem("sentinel_sso_token");
     localStorage.removeItem(LAST_ACTIVITY_KEY);
@@ -222,7 +217,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthStatus("unauthenticated");
     setNotice({ type: "info", text: `Logged out from ${APP_CONFIG.brandPortal}.` });
     router.replace("/");
-  }, [router, ssoToken]);
+  }, [router]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
