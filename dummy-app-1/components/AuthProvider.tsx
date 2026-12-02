@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AuthResponse,
   getSentinelPortalUrl,
+  loginWithCredentials,
   validateSsoSession,
 } from "../lib/api";
 import { APP_CONFIG } from "../lib/appConfig";
@@ -19,6 +20,8 @@ export interface AuthNotice {
 interface AuthContextValue {
   authStatus: AuthStatus;
   isSsoHandoff: boolean;
+  hasActiveSession: boolean;
+  hasPendingSso: boolean;
   user: AuthResponse | null;
   ssoToken: string | null;
   origin: string;
@@ -27,21 +30,36 @@ interface AuthContextValue {
   setNotice: (notice: AuthNotice | null) => void;
   buildSsoLoginUrl: (email?: string) => string;
   startSsoRedirect: (email?: string) => void;
+  loginWithSentinel: () => Promise<void>;
+  loginWithAppCredentials: (email: string, password: string) => Promise<{ ok: boolean; message?: string }>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const LAST_ACTIVITY_KEY = "sentinel_last_activity";
+const SESSION_EXPIRES_AT_KEY = "sentinel_app_session_expires_at";
+const SSO_INITIATED_KEY = "sentinel_sso_initiated";
+const SESSION_WINDOW_MS = 30 * 60 * 1000;
+
+function isSessionWindowActive(): boolean {
+  if (typeof window === "undefined") return false;
+  const expiresAt = Number(localStorage.getItem(SESSION_EXPIRES_AT_KEY) || "0");
+  return Number.isFinite(expiresAt) && expiresAt > Date.now();
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
   const [isSsoHandoff, setIsSsoHandoff] = useState(false);
+  const [hasActiveSession, setHasActiveSession] = useState(false);
+  const [hasPendingSso, setHasPendingSso] = useState(false);
   const [user, setUser] = useState<AuthResponse | null>(null);
   const [ssoToken, setSsoToken] = useState<string | null>(null);
   const [portalUrl, setPortalUrl] = useState("https://web-beta-orcin-33.vercel.app");
   const [origin, setOrigin] = useState(APP_CONFIG.defaultOrigin);
   const [notice, setNotice] = useState<AuthNotice | null>(null);
+
+  const pendingSsoRef = useRef<{ userId?: number; token?: string } | null>(null);
 
   const initialQueryRef = useRef<{
     userId: string | null;
@@ -70,10 +88,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { userId: queryUserId, token: queryToken, mode } = initialQueryRef.current;
     const hasQuerySso = Boolean(queryUserId || queryToken);
+    const activeWindow = isSessionWindowActive();
+    setHasActiveSession(activeWindow);
 
-    if (hasQuerySso) {
-      setIsSsoHandoff(true);
-    }
+    const parsedQueryUserId = queryUserId ? Number(queryUserId) : undefined;
+    const safeQueryUserId =
+      parsedQueryUserId !== undefined && Number.isFinite(parsedQueryUserId) && parsedQueryUserId > 0
+        ? parsedQueryUserId
+        : undefined;
 
     if (mode === "login" && !hasQuerySso) {
       localStorage.removeItem("sentinel_sso_userId");
@@ -83,6 +105,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSsoToken(null);
       setAuthStatus("unauthenticated");
       return;
+    }
+
+    if (hasQuerySso) {
+      const initiatedFromApp = sessionStorage.getItem(SSO_INITIATED_KEY) === "1";
+      sessionStorage.removeItem(SSO_INITIATED_KEY);
+      window.history.replaceState({}, document.title, window.location.pathname);
+
+      if (!initiatedFromApp && queryToken) {
+        // Launched from User Dashboard: route to "/" so the user sees either
+        // (App Login + Login with Sentinel) on first access / expired session,
+        // or (Login with Sentinel only) while within the 30-minute session window.
+        pendingSsoRef.current = { userId: safeQueryUserId, token: queryToken };
+        setHasPendingSso(true);
+        setIsSsoHandoff(false);
+        setUser(null);
+        setSsoToken(null);
+        setAuthStatus("unauthenticated");
+        return;
+      }
+      setIsSsoHandoff(true);
     }
 
     const targetUserId = queryUserId || localStorage.getItem("sentinel_sso_userId");
@@ -95,7 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     let cancelled = false;
 
-    if (targetToken) {
+    if (targetToken && (hasQuerySso || activeWindow)) {
       validateSsoSession(
         safeTargetUserId,
         targetToken,
@@ -105,9 +147,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       )
         .then((res) => {
           if (cancelled) return;
-          if (hasQuerySso) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-          }
           if (res.success) {
             setUser({ ...res, authMode: "sso" });
             const resolvedUserId = res.userId ?? safeTargetUserId;
@@ -119,7 +158,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (resolvedToken) {
               localStorage.setItem("sentinel_sso_token", resolvedToken);
             }
-            localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+            const now = Date.now();
+            localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+            localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(now + SESSION_WINDOW_MS));
+            setHasActiveSession(true);
             setAuthStatus("authenticated");
             if (hasQuerySso) {
               setNotice({ type: "success", text: "Single Sign-On (SSO) Session Active." });
@@ -131,6 +173,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             localStorage.removeItem("sentinel_sso_userId");
             localStorage.removeItem("sentinel_sso_token");
             localStorage.removeItem(LAST_ACTIVITY_KEY);
+            localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+            setHasActiveSession(false);
             setUser(null);
             setSsoToken(null);
             setIsSsoHandoff(false);
@@ -202,10 +246,109 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const startSsoRedirect = useCallback(
     (email?: string) => {
+      try {
+        sessionStorage.setItem(SSO_INITIATED_KEY, "1");
+      } catch {}
       const targetUrl = buildSsoLoginUrl(email);
       window.location.href = targetUrl;
     },
     [buildSsoLoginUrl]
+  );
+
+  const completeAuthenticatedSession = useCallback(
+    (res: AuthResponse, fallbackUserId?: number, fallbackToken?: string) => {
+      const resolvedUserId = res.userId ?? fallbackUserId;
+      const resolvedToken = fallbackToken || res.ssoToken || null;
+      setUser({ ...res, authMode: "sso" });
+      setSsoToken(resolvedToken);
+      if (resolvedUserId) {
+        localStorage.setItem("sentinel_sso_userId", String(resolvedUserId));
+      }
+      if (resolvedToken) {
+        localStorage.setItem("sentinel_sso_token", resolvedToken);
+      }
+      const now = Date.now();
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+      localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(now + SESSION_WINDOW_MS));
+      pendingSsoRef.current = null;
+      setHasPendingSso(false);
+      setHasActiveSession(true);
+      setAuthStatus("authenticated");
+      setNotice({ type: "success", text: "Single Sign-On (SSO) Session Active." });
+      router.replace("/dashboard");
+    },
+    [router]
+  );
+
+  const loginWithSentinel = useCallback(async () => {
+    const pending = pendingSsoRef.current;
+    if (pending?.token) {
+      setIsSsoHandoff(true);
+      try {
+        const res = await validateSsoSession(
+          pending.userId,
+          pending.token,
+          APP_CONFIG.clientId,
+          origin,
+          APP_CONFIG.appNameParam
+        );
+        if (res.success) {
+          completeAuthenticatedSession(res, pending.userId, pending.token);
+          return;
+        }
+        setNotice({
+          type: "error",
+          text: res.message || "Your sign-in session couldn't be verified. Please sign in again.",
+        });
+      } catch {
+        setNotice({
+          type: "error",
+          text: "We couldn't connect to the sign-in service right now. Please try again in a moment.",
+        });
+      } finally {
+        setIsSsoHandoff(false);
+      }
+      return;
+    }
+    startSsoRedirect();
+  }, [completeAuthenticatedSession, origin, startSsoRedirect]);
+
+  const loginWithAppCredentials = useCallback(
+    async (email: string, password: string): Promise<{ ok: boolean; message?: string }> => {
+      try {
+        const loginRes = await loginWithCredentials(email.trim(), password);
+        if (!loginRes.success) {
+          return { ok: false, message: loginRes.message || "Invalid email or password." };
+        }
+        if (loginRes.mfaRequired || !loginRes.ssoToken) {
+          return {
+            ok: false,
+            message: "Multi-factor verification is required. Please use Sign in with Sentinel Security.",
+          };
+        }
+        const validateRes = await validateSsoSession(
+          loginRes.userId,
+          loginRes.ssoToken,
+          APP_CONFIG.clientId,
+          origin,
+          APP_CONFIG.appNameParam
+        );
+        if (!validateRes.success) {
+          return {
+            ok: false,
+            message: validateRes.message || "You do not have permission to access this application.",
+          };
+        }
+        completeAuthenticatedSession(validateRes, loginRes.userId, loginRes.ssoToken);
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          message: "Unable to reach the authentication service. Please try again.",
+        };
+      }
+    },
+    [completeAuthenticatedSession, origin]
   );
 
   const logout = useCallback(() => {
@@ -231,6 +374,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(LAST_ACTIVITY_KEY, String(lastTouchAt));
 
     const handleExpired = () => {
+      localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+      setHasActiveSession(false);
       logout();
       setNotice({
         type: "info",
@@ -280,6 +425,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         authStatus,
         isSsoHandoff,
+        hasActiveSession,
+        hasPendingSso,
         user,
         ssoToken,
         origin,
@@ -288,6 +435,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setNotice,
         buildSsoLoginUrl,
         startSsoRedirect,
+        loginWithSentinel,
+        loginWithAppCredentials,
         logout,
       }}
     >

@@ -63,6 +63,15 @@ export async function validateSsoSession(
   return parseAuthResponse(res, "Your sign-in session couldn't be verified. Please sign in again.");
 }
 
+export async function loginWithCredentials(email: string, password: string): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  return parseAuthResponse(res, "Invalid email or password.");
+}
+
 export async function logoutSsoSession(ssoToken: string): Promise<void> {
   if (!ssoToken) return;
   try {
