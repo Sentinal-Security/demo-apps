@@ -108,22 +108,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (hasQuerySso) {
-      const initiatedFromApp = sessionStorage.getItem(SSO_INITIATED_KEY) === "1";
       sessionStorage.removeItem(SSO_INITIATED_KEY);
       window.history.replaceState({}, document.title, window.location.pathname);
-
-      if (!initiatedFromApp && queryToken) {
-        // Launched from User Dashboard: route to "/" so the user sees either
-        // (App Login + Login with Sentinel) on first access / expired session,
-        // or (Login with Sentinel only) while within the 30-minute session window.
-        pendingSsoRef.current = { userId: safeQueryUserId, token: queryToken };
-        setHasPendingSso(true);
-        setIsSsoHandoff(false);
-        setUser(null);
-        setSsoToken(null);
-        setAuthStatus("unauthenticated");
-        return;
-      }
       setIsSsoHandoff(true);
     }
 
