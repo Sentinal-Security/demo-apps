@@ -341,6 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem("sentinel_sso_userId");
     localStorage.removeItem("sentinel_sso_token");
     localStorage.removeItem(LAST_ACTIVITY_KEY);
+    setHasActiveSession(isSessionWindowActive());
     setUser(null);
     setSsoToken(null);
     setAuthStatus("unauthenticated");
