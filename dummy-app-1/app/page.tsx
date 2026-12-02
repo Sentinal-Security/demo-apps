@@ -1,13 +1,38 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../components/AuthProvider";
 import { SsoVerifyingScreen } from "../components/SsoVerifyingScreen";
 
 export default function HomePage() {
   const router = useRouter();
-  const { authStatus, buildSsoLoginUrl } = useAuth();
+  const {
+    authStatus,
+    hasActiveSession,
+    isSsoHandoff,
+    loginWithSentinel,
+    loginWithAppCredentials,
+  } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleAppLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    if (!email.trim() || !password) {
+      setLoginError("Please enter your email and password.");
+      return;
+    }
+    setSubmitting(true);
+    const res = await loginWithAppCredentials(email, password);
+    setSubmitting(false);
+    if (!res.ok) {
+      setLoginError(res.message || "Sign-in failed.");
+    }
+  };
 
   useEffect(() => {
     if (authStatus === "authenticated") {
@@ -57,9 +82,15 @@ export default function HomePage() {
           </p>
 
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "28px" }}>
-            <a href={buildSsoLoginUrl()} className="btn btn-primary" style={{ padding: "11px 18px" }}>
-              Sign in with Sentinel SSO
-            </a>
+            <button
+              type="button"
+              onClick={() => void loginWithSentinel()}
+              disabled={isSsoHandoff}
+              className="btn btn-primary"
+              style={{ padding: "11px 18px", cursor: "pointer" }}
+            >
+              {isSsoHandoff ? "Verifying Sentinel SSO..." : "Sign in with Sentinel SSO"}
+            </button>
             <a href="#capabilities" className="btn btn-outline" style={{ padding: "11px 18px" }}>
               Explore Capabilities
             </a>
@@ -85,14 +116,125 @@ export default function HomePage() {
 
         {/* Sign In Card */}
         <div className="card" id="signin">
+          {!hasActiveSession && (
+            <form onSubmit={handleAppLogin} style={{ marginBottom: "18px" }}>
+              <h2 style={{ fontSize: "17px", fontWeight: 700, color: "#0f172a", margin: "0 0 6px" }}>
+                Acme HR Application Login
+              </h2>
+              <p style={{ fontSize: "12.5px", color: "var(--text-secondary)", margin: "0 0 14px" }}>
+                Sign in with your application credentials or continue with Sentinel SSO.
+              </p>
+
+              {loginError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: "9px 12px",
+                    marginBottom: "12px",
+                    borderRadius: "8px",
+                    backgroundColor: "#fef2f2",
+                    border: "1px solid #fecaca",
+                    color: "#991b1b",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  {loginError}
+                </div>
+              )}
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div>
+                  <label
+                    htmlFor="app-login-email"
+                    style={{ display: "block", fontSize: "12px", fontWeight: 600, marginBottom: "4px", color: "#334155" }}
+                  >
+                    Work Email
+                  </label>
+                  <input
+                    id="app-login-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@company.com"
+                    autoComplete="email"
+                    style={{
+                      width: "100%",
+                      padding: "9px 11px",
+                      borderRadius: "8px",
+                      border: "1px solid #cbd5e1",
+                      fontSize: "13px",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="app-login-password"
+                    style={{ display: "block", fontSize: "12px", fontWeight: 600, marginBottom: "4px", color: "#334155" }}
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="app-login-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    style={{
+                      width: "100%",
+                      padding: "9px 11px",
+                      borderRadius: "8px",
+                      border: "1px solid #cbd5e1",
+                      fontSize: "13px",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn btn-primary"
+                  style={{ width: "100%", padding: "10px 14px", marginTop: "4px", cursor: "pointer" }}
+                >
+                  {submitting ? "Signing in..." : "Sign in to Acme HR"}
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  margin: "16px 0 0",
+                  color: "#64748b",
+                  fontSize: "11.5px",
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ flex: 1, height: "1px", backgroundColor: "#e2e8f0" }} />
+                <span>OR</span>
+                <span style={{ flex: 1, height: "1px", backgroundColor: "#e2e8f0" }} />
+              </div>
+            </form>
+          )}
+
           <div className="card-accent" style={{ padding: "20px", borderRadius: "10px", textAlign: "center" }}>
             <h2 style={{ fontSize: "16px", fontWeight: 700, color: "var(--accent-dark)", margin: "0 0 8px" }}>
-              Enterprise Single Sign-On (SSO)
+              {hasActiveSession ? "Active Sentinel Session (30-Min Window)" : "Enterprise Single Sign-On (SSO)"}
             </h2>
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: "0 0 16px" }}>
-              Authentication is governed centrally by Sentinel Security with multi-factor verification and 30-minute inactivity protection.
+              {hasActiveSession
+                ? "Your session is active within the 30-minute window. Continue directly with Sentinel Security."
+                : "Authentication is governed centrally by Sentinel Security with multi-factor verification and 30-minute inactivity protection."}
             </p>
-            <a href={buildSsoLoginUrl()} className="btn-sso">
+            <button
+              type="button"
+              onClick={() => void loginWithSentinel()}
+              disabled={isSsoHandoff}
+              className="btn-sso"
+              style={{ width: "100%", cursor: "pointer" }}
+            >
               <svg
                 width="18"
                 height="18"
@@ -105,8 +247,8 @@ export default function HomePage() {
               >
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              <span>Sign in with Sentinel Security</span>
-            </a>
+              <span>{isSsoHandoff ? "Verifying Sentinel Session..." : "Login with Sentinel"}</span>
+            </button>
           </div>
         </div>
       </section>
